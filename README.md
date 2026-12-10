@@ -113,7 +113,7 @@ Rejections are `RestoreCredentialException`s with a `reason`. The message is alw
 <a id="server"></a>
 ## <picture><img src=".github/assets/icons/shield.svg" width="22" height="22" alt=""></picture> Server
 
-A restore key is a WebAuthn credential, so the server is a WebAuthn relying party: it makes the options, verifies the registration and keeps the public key, and on a new device verifies the assertion and opens a session. With Nimbus, [`pushinbr/nimbus-2fa`](https://github.com/push-in/pam/tree/main/packages/nimbus-2fa)'s `Passkeys` (on [`web-auth/webauthn-lib`](https://packagist.org/packages/web-auth/webauthn-lib) 5.3) does all of it:
+A restore key is a WebAuthn credential, so the server is a WebAuthn relying party: it makes the options, verifies the registration and keeps the public key, and on a new device verifies the assertion and opens a session. With Nimbus, [`pushinbr/nimbus-2fa`](https://github.com/push-in/pam/tree/main/packages/nimbus-2fa) 0.8.5 or newer (on [`web-auth/webauthn-lib`](https://packagist.org/packages/web-auth/webauthn-lib) 5.3) does all of it with `Passkeys::forRestoreKeys()`, which keeps restore keys apart from the user's passkeys (run its `add_webauthn_credential_kind` migration):
 
 ```php
 use Nimbus\TwoFactor\Passkeys;
@@ -124,7 +124,8 @@ use Nimbus\TwoFactor\Passkeys;
 $sha256 = 'AB:CD:...'; // the certificate's SHA-256 fingerprint
 $appOrigin = 'android:apk-key-hash:'.rtrim(strtr(base64_encode(hex2bin(str_replace(':', '', $sha256))), '+/', '-_'), '=');
 
-$restoreKeys = new Passkeys($store, 'Example', 'example.com', ['https://example.com', $appOrigin]);
+// Restore keys only: the app's origins (never a web origin), no user verification.
+$restoreKeys = Passkeys::forRestoreKeys($store, 'Example', 'example.com', [$appOrigin]);
 
 // Signed-in user: options for save(). Keep the token with the session.
 ['token' => $token, 'options' => $options] = $restoreKeys->registrationOptions($userId, $userEmail);
@@ -139,10 +140,10 @@ $userId = $restoreKeys->authenticate($token, $assertionJson); // null when it do
 
 Send `json_encode($options)` to the app. What Google asks of the server, and how it maps here:
 
-- **No user verification on restore.** The restore assertion has `uv = false` (Android signs it without a prompt). `Passkeys` uses `preferred` by default, which accepts that; do not configure `required` for restore keys.
-- **Keep restore keys apart from passkeys** the user manages: register them with their own `name` (as above) and leave them out of passkey lists in your UI.
+- **No user verification on restore.** The restore assertion has `uv = false` (Android signs it without a prompt). `forRestoreKeys()` asks for `discouraged`, which accepts that.
+- **Keep restore keys apart from passkeys.** A restore key, signed without user verification and kept in the cloud backup, must never count as a passkey or a second factor, and a passkey must not sign in on the restore endpoint. `forRestoreKeys()` stores them as their own kind: they do not authenticate on the sign-in `Passkeys`, `TwoFactorLogin` refuses them, and they stay out of the passkey list and routes. Do not use a plain `new Passkeys(...)` for restore keys.
 - **One user, several devices:** each device has its own key, and a restored key keeps its credential ID. Keep a key valid for a while after the old phone signs out, so the new phone can still use it.
-- **Revoke on the server.** `clear()` cannot reach a lost or wiped phone: on sign-out everywhere, a password reset or a revoked session, delete the user's restore keys (`Passkeys::delete()`), so an old backup cannot sign in later.
+- **Revoke on the server.** `clear()` cannot reach a lost or wiped phone: on sign-out everywhere, a password reset or a revoked session, delete the user's restore keys (`$restoreKeys->deleteAll($userId)`), so an old backup cannot sign in later.
 
 Google's [server-side guidelines](https://developer.android.com/identity/sign-in/restore-credentials-implementation#server-side-guidelines) describe these in full.
 
