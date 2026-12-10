@@ -1,0 +1,13 @@
+pam-native-credentials
+Copyright 2026 Pushin
+
+This product includes software developed by Pushin as part of the PAM
+ecosystem (https://github.com/push-in/pam), licensed under the Apache
+License, Version 2.0.
+
+The Android implementation calls AndroidX Credential Manager
+(androidx.credentials:credentials and
+androidx.credentials:credentials-play-services-auth, Apache License 2.0),
+which the application's build downloads from Google's Maven repository,
+together with the Google Play services libraries it depends on (Android
+Software Development Kit License). They are not redistributed here.

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!--
+        androidx.credentials 1.6.0 depends on androidx.biometric 1.1.0, whose
+        manifest asks for these two. Restore Credentials never shows a
+        biometric prompt, so the plugin keeps them out of the app. An app that
+        declares them itself (android.permissions) keeps its own declaration:
+        the app manifest outranks this one.
+    -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" tools:node="remove" />
+    <uses-permission android:name="android.permission.USE_FINGERPRINT" tools:node="remove" />
+</manifest>

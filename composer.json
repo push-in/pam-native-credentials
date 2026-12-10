@@ -1,0 +1,40 @@
+{
+    "name": "pushinbr/pam-native-credentials",
+    "description": "Restore Credentials in PHP for PAM Native: zero-tap sign-in restoration when a user moves to a new Android device.",
+    "type": "pam-native-plugin",
+    "keywords": ["pam", "pam-native", "credentials", "credential-manager", "restore-credentials", "webauthn", "android"],
+    "homepage": "https://github.com/push-in/pam-native-credentials",
+    "license": "Apache-2.0",
+    "support": {
+        "issues": "https://github.com/push-in/pam-native-credentials/issues",
+        "source": "https://github.com/push-in/pam-native-credentials"
+    },
+    "require": {
+        "php": "^8.5",
+        "pushinbr/pam-native": "^1.55"
+    },
+    "require-dev": {
+        "phpstan/phpstan": "^2.1",
+        "pushinbr/pam-native-plugin-kit": "^0.5.1",
+        "pushinbr/pam-native-testing": "^0.4.1"
+    },
+    "autoload": {
+        "psr-4": {
+            "Pam\\Credentials\\": "src/"
+        }
+    },
+    "extra": {
+        "pam-native": {
+            "plugin": "pam-native.plugin.json"
+        }
+    },
+    "scripts": {
+        "analyse": "phpstan analyse --no-progress",
+        "test": "php tests/run.php",
+        "verify": ["@analyse", "@test"]
+    },
+    "config": {
+        "platform-check": true,
+        "sort-packages": true
+    }
+}

@@ -1,0 +1,26 @@
+{
+    "$schema": "vendor/pushinbr/pam-native-plugin-kit/resources/pam-native.idl.schema.json",
+    "version": 1,
+    "namespace": "Pam.Credentials",
+    "enums": {
+        "RestoreCredentialStatus": {
+            "Done": 1,
+            "Unsupported": 2,
+            "Failed": 3
+        }
+    },
+    "records": {
+        "SaveRequest": {
+            "requestJson": "string",
+            "cloudBackup": "bool"
+        },
+        "GetRequest": {
+            "requestJson": "string"
+        },
+        "RestoreCredentialAnswer": {
+            "status": "RestoreCredentialStatus",
+            "value": "string?",
+            "error": "string?"
+        }
+    }
+}
