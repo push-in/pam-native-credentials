@@ -44,6 +44,8 @@ dependencies {
     implementation("androidx.credentials:credentials-play-services-auth:1.6.0")
     // The JUnit `pam-native plugin:harness` adds to a plugin's own tests.
     testImplementation("junit:junit:4.13.2")
+    // Android's org.json is a stub on the JVM; the module reads user.id with it.
+    testImplementation("org.json:json:20260814")
     // The emulator contract (connectedDebugAndroidTest); test APK only, never in the app.
     androidTestImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test:runner:1.7.0")

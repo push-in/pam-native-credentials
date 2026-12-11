@@ -114,12 +114,15 @@ class CredentialsModuleDeviceTest {
     }
 
     @Test
-    fun optionsThatPlayServicesRefusesAreInvalidRequests() {
-        // A raw integer user.id: CreateRestoreCredentialRequest throws before Play services.
+    fun optionsWithoutAValidUserIdAreInvalidRequestsOnEveryDevice() {
+        // The module checks user.id before any provider is asked, so the answer does
+        // not depend on Play services: CI run 48884980909 saw a numeric user.id
+        // answered invalidRequest by Play services 23.18 (API 34) and saved by 25.26
+        // (API 36).
         val numericUser = JSONObject(registration()).apply { getJSONObject("user").put("id", 42) }.toString()
-        assertEquals(if (supported) failed("invalidRequest") else UNSUPPORTED, save(numericUser, cloudBackup = false))
+        assertEquals(failed("invalidRequest"), save(numericUser, cloudBackup = false))
         val noUser = JSONObject(registration()).apply { remove("user") }.toString()
-        assertEquals(if (supported) failed("invalidRequest") else UNSUPPORTED, save(noUser, cloudBackup = false))
+        assertEquals(failed("invalidRequest"), save(noUser, cloudBackup = false))
     }
 
     private fun playServicesVersion(): Long? = try {

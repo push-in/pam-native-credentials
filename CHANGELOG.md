@@ -16,7 +16,8 @@ All notable changes to this package are documented here. This project follows
 - Options that cannot be WebAuthn options (not a JSON object, missing
   `challenge`, `rp.id`, `user.id`, `pubKeyCredParams` or `rpId`, a `user.id`
   that is not base64url of 1 to 64 bytes) are refused in PHP before Android
-  sees them.
+  sees them. The Android module checks `user.id` the same way, because Play
+  services does not: 23.18 refused a numeric `user.id` and 25.26 saved it.
 - Typed failures: `RestoreCredentialUnsupported` (iOS, Android 8, no Google
   Play services or older than 24.22, a build without the plugin) and
   `RestoreCredentialError` (`e2eeUnavailable`, `invalidRequest`,

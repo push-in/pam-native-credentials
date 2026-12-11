@@ -113,7 +113,11 @@ Rejections are `RestoreCredentialException`s with a `reason`. The message is alw
 <a id="server"></a>
 ## <picture><img src=".github/assets/icons/shield.svg" width="22" height="22" alt=""></picture> Server
 
-A restore key is a WebAuthn credential, so the server is a WebAuthn relying party: it makes the options, verifies the registration and keeps the public key, and on a new device verifies the assertion and opens a session. With Nimbus, [`pushinbr/nimbus-2fa`](https://github.com/push-in/pam/tree/main/packages/nimbus-2fa) 0.8.5 or newer (on [`web-auth/webauthn-lib`](https://packagist.org/packages/web-auth/webauthn-lib) 5.3) does all of it with `Passkeys::forRestoreKeys()`, which keeps restore keys apart from the user's passkeys (run its `add_webauthn_credential_kind` migration):
+A restore key is a WebAuthn credential, so the server is a WebAuthn relying party: it makes the options, verifies the registration and keeps the public key, and on a new device verifies the assertion and opens a session. With Nimbus, [`pushinbr/nimbus-2fa`](https://github.com/push-in/pam/tree/main/packages/nimbus-2fa) 0.8.5 or newer (on [`web-auth/webauthn-lib`](https://packagist.org/packages/web-auth/webauthn-lib) 5.3) does all of it with `Passkeys::forRestoreKeys()`, which keeps restore keys apart from the user's passkeys (run its `add_webauthn_credential_kind` migration). `webauthn-lib` is only a suggestion of `nimbus-2fa`, so require both:
+
+```sh
+pam composer require pushinbr/nimbus-2fa:^0.8.5 web-auth/webauthn-lib:^5.3.18
+```
 
 ```php
 use Nimbus\TwoFactor\Passkeys;
@@ -207,6 +211,7 @@ Required PAM Native capabilities: `runtime.modules.v1`, `wire.binary.v1`. Out of
 | [`androidx.credentials:credentials`](https://developer.android.com/jetpack/androidx/releases/credentials) | 1.6.0, 2026-04-08 (Google Maven; 1.7.0 is alpha) | Apache-2.0 | **Yes**, the official Credential Manager API. Restore Credentials needs 1.5.0+. No OSV advisory (2026-12-10). Pulls `androidx.biometric` 1.1.0, whose two permissions the plugin removes (see [Limits](#limits)) |
 | [`androidx.credentials:credentials-play-services-auth`](https://developer.android.com/jetpack/androidx/releases/credentials) | 1.6.0, 2026-04-08 | Apache-2.0 | **Yes**: the provider that hands restore keys to Play services (Block Store). Pulls `play-services-auth` 21.1.1, `play-services-auth-blockstore` 16.4.0, `play-services-fido` 21.0.0, `googleid` 1.1.0 and `play-services-identity-credentials` 16.0.0-alpha08 (Google's own pin in the stable 1.6.0). No OSV advisory |
 | [`expo-restore-credentials`](https://www.npmjs.com/package/expo-restore-credentials) | 0.1.1, 2026-10-30 (npm, 270 downloads from 2026-11-09 to 2026-12-08, one maintainer, three releases on one day) | MIT | No: an Expo module for React Native. Read to compare the API surface (create, get and clear over the same `androidx.credentials` calls) |
+| [`org.json:json`](https://central.sonatype.com/artifact/org.json/json) | 20260814, 2026-08-14 (Maven Central) | Public Domain | **Test only** (`testImplementation` in `android/build.gradle.kts`, never in the app): Android's `org.json` is a stub in JVM unit tests, and the module reads `user.id` with it. The release fixes the three OSV advisories (GHSA-4jq9-2xhw-jpx7, GHSA-3vqj-43w4-2q58, GHSA-ghc9-756g-vrcv, fixed in 20260719); the pam-native plugin guide uses the same artifact for plugin tests |
 | [`web-auth/webauthn-lib`](https://packagist.org/packages/web-auth/webauthn-lib) | 5.3.18 | MIT | Not a dependency: the server side, through `pushinbr/nimbus-2fa`'s `Passkeys` (see [Server](#server)). Accepts `android:apk-key-hash:` origins |
 
 Packagist searches for "restore credentials" and "credential manager" (2026-12-10) found nothing that runs on a device, and npm only the Expo module above: the client side needs Android's API, so this plugin is a thin adapter over it.

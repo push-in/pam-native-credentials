@@ -9,6 +9,8 @@ import dev.pam.nativeapp.modules.ModuleResultStatus
 import dev.pam.nativeapp.modules.NativeModule
 import dev.pam.nativeapp.protocol.WireMap
 import dev.pam.nativeapp.protocol.WireValue
+import org.json.JSONException
+import org.json.JSONObject
 
 /**
  * The `credentials` module behind RestoreCredential:: on Android. Nothing
@@ -36,7 +38,9 @@ class CredentialsModule internal constructor(
         when (method) {
             "save" -> {
                 val cloudBackup = values["cloudBackup"] as? WireValue.Flag
-                if (requestJson.isNullOrEmpty() || cloudBackup == null) return answer(invalid())
+                if (requestJson.isNullOrEmpty() || cloudBackup == null || !hasWebAuthnUserId(requestJson)) {
+                    return answer(invalid())
+                }
                 flow.save(requestJson, cloudBackup.value, answer)
             }
             "get" -> {
@@ -53,6 +57,22 @@ class CredentialsModule internal constructor(
     private companion object {
         const val MIN_SDK = 28
         val METHODS = setOf("save", "get", "clear")
+        val BASE64URL = Regex("[A-Za-z0-9_-]+")
+
+        /**
+         * WebAuthn's `user.id`, as RestoreCredential::save() checks it in PHP:
+         * unpadded base64url of 1 to 64 bytes. The device does not check it the
+         * same way in every version (a JSON number was invalidRequest with Play
+         * services 23.18 and saved by 25.26), so the module refuses it first.
+         */
+        fun hasWebAuthnUserId(requestJson: String): Boolean {
+            val id = try {
+                JSONObject(requestJson).optJSONObject("user")?.opt("id")
+            } catch (error: JSONException) {
+                return false
+            }
+            return id is String && BASE64URL.matches(id) && id.length % 4 != 1 && id.length * 6 / 8 <= 64
+        }
 
         fun storeFor(context: Context): RestoreCredentialFlow {
             val main = Handler(Looper.getMainLooper())

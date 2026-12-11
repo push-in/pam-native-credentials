@@ -83,7 +83,7 @@ class RestoreCredentialFlowTest {
 
     private val unsupported = mapOf("status" to WireValue.Integer(2), "error" to WireValue.Text("unsupported"))
 
-    private val save = mapOf("requestJson" to WireValue.Text(OPTIONS), "cloudBackup" to WireValue.Flag(false))
+    private val save = mapOf("requestJson" to WireValue.Text(REGISTRATION_OPTIONS), "cloudBackup" to WireValue.Flag(false))
 
     @Test
     fun saveAnswersTheRegistrationResponseOnceAndPassesTheBackupChoice() {
@@ -91,7 +91,7 @@ class RestoreCredentialFlowTest {
             mapOf("status" to WireValue.Integer(1), "value" to WireValue.Text(REGISTRATION)),
             answer("save", save),
         )
-        assertEquals(listOf("create false $OPTIONS"), store.calls)
+        assertEquals(listOf("create false $REGISTRATION_OPTIONS"), store.calls)
     }
 
     @Test
@@ -166,13 +166,34 @@ class RestoreCredentialFlowTest {
 
     @Test
     fun malformedPayloadsAreInvalidRequestsAndNeverReachTheStore() {
-        assertEquals(failed(INVALID_REQUEST), answer("save", mapOf("requestJson" to WireValue.Text(OPTIONS))))
+        assertEquals(failed(INVALID_REQUEST), answer("save", mapOf("requestJson" to WireValue.Text(REGISTRATION_OPTIONS))))
         assertEquals(failed(INVALID_REQUEST), answer("save", mapOf("requestJson" to WireValue.Text(""), "cloudBackup" to WireValue.Flag(true))))
         assertEquals(failed(INVALID_REQUEST), answer("get", mapOf("requestJson" to WireValue.Integer(1))))
         val garbage = mutableListOf<ModuleResultStatus>()
         module.invoke("get", byteArrayOf(9, 9, 9)) { status, _ -> garbage.add(status) }
         assertEquals(listOf(ModuleResultStatus.SUCCESS), garbage)
         assertEquals(emptyList<String>(), store.calls)
+    }
+
+    @Test
+    fun aUserIdThatIsNotUnpaddedBase64UrlOfAtMost64BytesNeverReachesTheStore() {
+        // Play services 25.26 saved a numeric user.id; 23.18 refused it (push-in/pam-team#448).
+        val refused = listOf("42", "\"\"", "\"a+b/\"", "\"YWJj=\"", "\"abcde\"", "\"${"A".repeat(87)}\"", "null", "{}")
+        for (id in refused) {
+            val options = REGISTRATION_OPTIONS.replace("\"dXNlcg\"", id)
+            val payload = mapOf("requestJson" to WireValue.Text(options), "cloudBackup" to WireValue.Flag(false))
+            assertEquals(id, failed(INVALID_REQUEST), answer("save", payload))
+        }
+        for (options in listOf("""{"challenge":"Y2hhbGxlbmdl"}""", """{"user":"dXNlcg"}""", "[]", "{")) {
+            val payload = mapOf("requestJson" to WireValue.Text(options), "cloudBackup" to WireValue.Flag(false))
+            assertEquals(options, failed(INVALID_REQUEST), answer("save", payload))
+        }
+        assertEquals(emptyList<String>(), store.calls)
+
+        // 86 characters are 64 bytes, the WebAuthn limit: those options reach the store.
+        val longest = REGISTRATION_OPTIONS.replace("\"dXNlcg\"", "\"${"A".repeat(86)}\"")
+        answer("save", mapOf("requestJson" to WireValue.Text(longest), "cloudBackup" to WireValue.Flag(true)))
+        assertEquals(listOf("create true $longest"), store.calls)
     }
 
     @Test
@@ -193,6 +214,7 @@ class RestoreCredentialFlowTest {
 
     private companion object {
         const val OPTIONS = """{"challenge":"Y2hhbGxlbmdl","rpId":"example.com"}"""
+        const val REGISTRATION_OPTIONS = """{"challenge":"Y2hhbGxlbmdl","rp":{"id":"example.com"},"user":{"id":"dXNlcg","name":"ana"}}"""
         const val REGISTRATION = """{"id":"cred","type":"public-key","response":{}}"""
         const val AUTHENTICATION = """{"id":"cred","type":"public-key","response":{"signature":"c2ln"}}"""
     }
