@@ -141,19 +141,20 @@ final class RestoreCredential
         if (!is_array($options) || array_is_list($options)) {
             throw new InvalidArgumentException("The {$kind} options are a JSON object.");
         }
+        $challenge = $options['challenge'] ?? null;
+        $userId = $creation ? self::member($options, 'user', 'id') : null;
         $required = $creation
-            ? ['challenge' => $options['challenge'] ?? null, 'rp.id' => self::member($options, 'rp', 'id'), 'user.id' => self::member($options, 'user', 'id')]
-            : ['challenge' => $options['challenge'] ?? null, 'rpId' => $options['rpId'] ?? null];
+            ? ['challenge' => $challenge, 'rp.id' => self::member($options, 'rp', 'id'), 'user.id' => $userId]
+            : ['challenge' => $challenge, 'rpId' => $options['rpId'] ?? null];
         foreach ($required as $name => $value) {
             if (!is_string($value) || $value === '') {
                 throw new InvalidArgumentException("The {$kind} options need a non-empty `{$name}` string.");
             }
         }
-        if (!self::isBase64Url($required['challenge'])) {
+        if (!self::isBase64Url($challenge)) {
             throw new InvalidArgumentException("The {$kind} options' `challenge` is unpadded base64url.");
         }
         if ($creation) {
-            $userId = $required['user.id'];
             if (!self::isBase64Url($userId) || strlen(self::decodeBase64Url($userId)) > 64) {
                 throw new InvalidArgumentException('The registration options\' `user.id` is unpadded base64url of 1 to 64 bytes.');
             }

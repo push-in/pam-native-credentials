@@ -3,6 +3,15 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+
+- `RestoreCredential` passes PHPStan 2.1.0, the lowest release `^2.1` allows,
+  which the PAM ecosystem certification installs with `--prefer-lowest`: it
+  reported `Offset 'user.id' might not exist` on the options check, so 0.1.0
+  failed the certification. The check refuses the same options as before.
+
 ## 0.1.0 - 2026-12-12
 
 ### Added
