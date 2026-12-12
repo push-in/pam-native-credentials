@@ -34,6 +34,13 @@ jobs:
           vendor/bin/pam-native-plugin validate pam-native.plugin.json
           vendor/bin/pam-native-plugin conformance . --json > conformance.json
           jq -e '.resultCode == 1' conformance.json
+      - name: PHPStan and tests with the lowest dependencies (as the PAM ecosystem certification runs them)
+        run: |
+          set -euo pipefail
+          composer update --prefer-lowest --prefer-dist --no-interaction --no-progress
+          vendor/bin/phpstan --version
+          vendor/bin/phpstan analyse --no-progress
+          php tests/run.php
 
   android:
     name: Android compile, unit tests and lint
