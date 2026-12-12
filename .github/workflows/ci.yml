@@ -1,0 +1,272 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  php:
+    name: PHP contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.5'
+          tools: composer:v2
+          coverage: none
+      - run: composer validate --strict --no-check-lock
+      - run: composer update --prefer-dist --no-interaction --no-progress
+      - name: Tests (fake bridge, IDL contract, MobileRuntimeAudit)
+        run: php tests/run.php
+      - run: vendor/bin/phpstan analyse --no-progress
+      - name: Plugin Kit validation and conformance
+        run: |
+          set -euo pipefail
+          vendor/bin/pam-native-plugin validate pam-native.plugin.json
+          vendor/bin/pam-native-plugin conformance . --json > conformance.json
+          jq -e '.resultCode == 1' conformance.json
+
+  android:
+    name: Android compile, unit tests and lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.5'
+          tools: composer:v2
+          coverage: none
+      # The module compiles against the plugin API of the pushinbr/pam-native
+      # release `composer require` picks (its dist ships android/plugin-api).
+      - name: Resolve the PAM Native core
+        run: |
+          set -euo pipefail
+          composer update --prefer-dist --no-dev --no-interaction --no-progress
+          echo "Building against pushinbr/pam-native $(jq -r '.packages[] | select(.name == "pushinbr/pam-native") | .version' composer.lock)" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+      - name: Install the Android platform
+        run: sdkmanager "platforms;android-36"
+      # repo.maven.apache.org answers GitHub runners 429 for minutes at a time;
+      # Google's public mirror serves the same artifacts (same checksums).
+      - name: Route Maven Central through Google's mirror
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.gradle/init.d"
+          cat >"$HOME/.gradle/init.d/maven-central-mirror.gradle" <<'GRADLE'
+          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          def central = { repo ->
+              repo instanceof MavenArtifactRepository &&
+                  repo.url.toString().replaceAll('/+$', '') == 'https://repo.maven.apache.org/maven2'
+          }
+          def redirect = { repositories ->
+              repositories.configureEach { repo -> if (central(repo)) repo.url = mirror }
+          }
+          beforeSettings { settings ->
+              redirect(settings.buildscript.repositories)
+              redirect(settings.pluginManagement.repositories)
+              redirect(settings.dependencyResolutionManagement.repositories)
+          }
+          allprojects {
+              redirect(buildscript.repositories)
+              redirect(repositories)
+          }
+          GRADLE
+      - name: assembleDebug, testDebugUnitTest (androidx exceptions to PHP reasons) and lintDebug (warningsAsErrors)
+        run: |
+          set -uo pipefail
+          # Retry only transient repository errors, never compile, test or lint failures.
+          for attempt in 1 2 3; do
+            vendor/pushinbr/pam-native/android/gradlew -p android --no-daemon --console=plain \
+              assembleDebug testDebugUnitTest lintDebug 2>&1 | tee gradle.log
+            status=${PIPESTATUS[0]}
+            [ "$status" -eq 0 ] && exit 0
+            if [ "$attempt" -eq 3 ] || ! grep -Eq 'status code (429|5[0-9][0-9]) from server|Too Many Requests|Read timed out|Connect timed out' gradle.log; then
+              exit "$status"
+            fi
+            echo "Transient repository error; retrying in $((attempt * 30)) seconds"
+            sleep $((attempt * 30))
+          done
+      - name: Keep the test and lint reports
+        if: always()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: android-reports
+          path: |
+            android/build/reports/
+            android/build/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  android-emulator:
+    name: Android emulator with Play services (API ${{ matrix.api }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 36]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.5'
+          tools: composer:v2
+          coverage: none
+      - name: Resolve the PAM Native core
+        run: composer update --prefer-dist --no-dev --no-interaction --no-progress
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+      - name: Install the Android platform
+        run: sdkmanager "platforms;android-36"
+      # repo.maven.apache.org answers GitHub runners 429 for minutes at a time;
+      # Google's public mirror serves the same artifacts (same checksums).
+      - name: Route Maven Central through Google's mirror
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.gradle/init.d"
+          cat >"$HOME/.gradle/init.d/maven-central-mirror.gradle" <<'GRADLE'
+          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          def central = { repo ->
+              repo instanceof MavenArtifactRepository &&
+                  repo.url.toString().replaceAll('/+$', '') == 'https://repo.maven.apache.org/maven2'
+          }
+          def redirect = { repositories ->
+              repositories.configureEach { repo -> if (central(repo)) repo.url = mirror }
+          }
+          beforeSettings { settings ->
+              redirect(settings.buildscript.repositories)
+              redirect(settings.pluginManagement.repositories)
+              redirect(settings.dependencyResolutionManagement.repositories)
+          }
+          allprojects {
+              redirect(buildscript.repositories)
+              redirect(repositories)
+          }
+          GRADLE
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      # google_apis images ship Google Play services. With 24.22+ the test runs
+      # save, get and clear for real; below that every call must be a typed
+      # `unsupported` (push-in/pam-team#448). The log shows which path ran
+      # and every answer ("PAM credentials:").
+      - name: connectedDebugAndroidTest (CredentialsModuleDeviceTest)
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim
+          script: vendor/pushinbr/pam-native/android/gradlew -p android --no-daemon --console=plain connectedDebugAndroidTest
+      - name: Keep the device test reports
+        if: always()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: android-device-reports-api${{ matrix.api }}
+          path: |
+            android/build/reports/androidTests/
+            android/build/outputs/androidTest-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  ios-contracts:
+    name: iOS module contracts (Swift 5 and 6 on Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.5'
+          tools: composer:v2
+          coverage: none
+      - name: Resolve the PAM Native core
+        run: composer update --prefer-dist --no-dev --no-interaction --no-progress
+      - run: swiftc --version
+      # The module only answers `unsupported`; it needs the core's wire codec
+      # and NativeModule protocol (Foundation only), not UIKit.
+      - name: Build the core's wire files, type-check in Swift 5 and 6, run the contracts
+        run: |
+          set -euo pipefail
+          core=vendor/pushinbr/pam-native/ios/Sources/PamNative
+          out="$RUNNER_TEMP/pamnative"
+          mkdir -p "$out"
+          (cd "$out" && swiftc -swift-version 5 -parse-as-library -emit-module -emit-library -module-name PamNative \
+            "$GITHUB_WORKSPACE/$core/Modules/NativeModule.swift" "$GITHUB_WORKSPACE/$core/Protocol/Wire.swift" \
+            "$GITHUB_WORKSPACE/$core/Protocol/PamProtocol.swift")
+          for version in 5 6; do
+            swiftc -swift-version "$version" -warnings-as-errors -typecheck -I "$out" ios/Sources/CredentialsModule.swift
+          done
+          swiftc -swift-version 5 -I "$out" -L "$out" -lPamNative ios/Sources/CredentialsModule.swift tests/ios-contracts/main.swift \
+            -o "$out/credentials-contracts"
+          LD_LIBRARY_PATH="$out" "$out/credentials-contracts" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  ios:
+    name: iOS compile on Xcode 16.4 (the oldest the host builds with)
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.5'
+          tools: composer:v2
+          coverage: none
+      - name: Resolve the PAM Native core
+        run: composer update --prefer-dist --no-dev --no-interaction --no-progress
+      # The module compiles against the PamNative Swift package of the
+      # resolved core, with deployment target 15.0 as in the generated host.
+      - name: Compile the plugin for iOS 15.0+
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/plugin/Sources/PamCredentials"
+          cp ios/Sources/*.swift "$RUNNER_TEMP/plugin/Sources/PamCredentials/"
+          cat > "$RUNNER_TEMP/plugin/Package.swift" <<SWIFT
+          // swift-tools-version: 5.9
+          import PackageDescription
+          let package = Package(
+              name: "PamCredentials",
+              platforms: [.iOS("15.0")],
+              products: [.library(name: "PamCredentials", targets: ["PamCredentials"])],
+              dependencies: [.package(path: "$GITHUB_WORKSPACE/vendor/pushinbr/pam-native/ios")],
+              targets: [.target(name: "PamCredentials", dependencies: [.product(name: "PamNative", package: "ios")])],
+              swiftLanguageVersions: [.v5]
+          )
+          SWIFT
+          cd "$RUNNER_TEMP/plugin"
+          for destination in 'generic/platform=iOS' 'generic/platform=iOS Simulator'; do
+            # -quiet prints only warnings and errors.
+            xcodebuild -quiet -scheme PamCredentials -configuration Release -destination "$destination" \
+              -derivedDataPath "$RUNNER_TEMP/derived" CODE_SIGNING_ALLOWED=NO build
+          done

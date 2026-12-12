@@ -1,0 +1,11 @@
+/vendor/
+/composer.lock
+/conformance.json
+/.phpstan.cache/
+/.pam-native/
+/.idea/
+/.DS_Store
+**/build/
+**/.gradle/
+**/.kotlin/
+.pam-native-core/
