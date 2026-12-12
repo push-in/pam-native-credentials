@@ -3,6 +3,17 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.1.1 - 2026-12-12
+
+### Fixed
+
+- PHPStan 2.1.0, the lowest version the package allows and the one the PAM
+  ecosystem certification runs, reported `Offset 'user.id' might not exist`
+  in `RestoreCredential` option validation. The registration `user.id` is now
+  read once, before the required-member check. No behavior change.
+- CI also runs PHPStan and the tests with `--prefer-lowest`, as the
+  certification does.
+
 ## 0.1.0 - 2026-12-12
 
 ### Added
