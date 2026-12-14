@@ -21,7 +21,7 @@ Android's Restore Credentials from PHP: a WebAuthn key that Google Play services
 <a id="install"></a>
 ## <picture><img src=".github/assets/icons/terminal.svg" width="22" height="22" alt=""></picture> Install
 
-Inside a PAM Native project (core 1.55 or later):
+Inside a PAM Native project (core 1.58 or later):
 
 ```sh
 pam composer require pushinbr/pam-native-credentials
@@ -44,16 +44,19 @@ use Pam\Credentials\RestoreCredentialError;
 use Pam\Credentials\RestoreCredentialException;
 use Pam\Credentials\RestoreCredentialUnsupported;
 
+// $api is the app's client for your server (an `Api` here).
+
 // 1. After every sign-in (and once on start for users already signed in):
 //    a restore key for this account, verified and kept by the server.
-function saveRestoreKey(string $registrationOptionsJson, bool $cloudBackup = true): void
+function saveRestoreKey(Api $api, string $registrationOptionsJson, bool $cloudBackup = true): void
 {
     RestoreCredential::save($registrationOptionsJson, $cloudBackup)
         ->then(fn (string $registration) => $api->post('/restore-key', $registration))
-        ->catch(function (RestoreCredentialException $error) use ($registrationOptionsJson, $cloudBackup): void {
+        ->catch(function (Throwable $error) use ($api, $registrationOptionsJson, $cloudBackup): void {
             // No screen lock or no Android backup: keep a key for device-to-device transfers.
-            if ($cloudBackup && $error->reason === RestoreCredential::ERROR_E2EE_UNAVAILABLE) {
-                saveRestoreKey($registrationOptionsJson, cloudBackup: false);
+            if ($cloudBackup && $error instanceof RestoreCredentialException
+                && $error->reason === RestoreCredential::ERROR_E2EE_UNAVAILABLE) {
+                saveRestoreKey($api, $registrationOptionsJson, cloudBackup: false);
             }
             // RestoreCredentialUnsupported: iOS, Android 8, no or old Play services. Nothing to do.
         });
@@ -61,14 +64,14 @@ function saveRestoreKey(string $registrationOptionsJson, bool $cloudBackup = tru
 
 // 2. On the first start, when there is no session: was the user signed in on their old phone?
 RestoreCredential::get($authenticationOptionsJson)
-    ->then(function (?string $assertion): void {
+    ->then(function (?string $assertion) use ($api): void {
         if ($assertion === null) {
             showSignIn(); // No restore key on this device.
             return;
         }
         $api->post('/restore-key/sign-in', $assertion); // The server answers with a session.
     })
-    ->catch(fn (RestoreCredentialException $error) => showSignIn());
+    ->catch(fn (Throwable $error) => showSignIn());
 
 // 3. On sign-out: delete the key here and in the backup (and deactivate it on the server).
 RestoreCredential::clear();
@@ -79,7 +82,7 @@ Keep a "restore key saved" flag out of the backup (for example in a file the app
 <a id="api"></a>
 ## <picture><img src=".github/assets/icons/plug.svg" width="22" height="22" alt=""></picture> API
 
-All methods are static on `Pam\Credentials\RestoreCredential` and return a `Thenable`.
+All methods are static on `Pam\Credentials\RestoreCredential` and return a typed `Thenable` (`Thenable<string>`, `Thenable<string|null>` and `Thenable<null>`), so PHPStan checks the `then()` callbacks above.
 
 | Method | Fulfills with | Notes |
 | --- | --- | --- |
@@ -98,7 +101,7 @@ The JSON strings go through byte for byte, both ways.
 <a id="errors"></a>
 ## <picture><img src=".github/assets/icons/shield.svg" width="22" height="22" alt=""></picture> Errors
 
-Rejections are `RestoreCredentialException`s with a `reason`. The message is always `Restore credential call failed: <reason>`: the platform's own text is never passed on, so logging the exception does not leak what Play services said about the device or the account.
+Rejections are `RestoreCredentialException`s with a `reason`. `catch()` receives a `Throwable`, so check `instanceof RestoreCredentialException` before reading `reason`, as the quick example does. The message is always `Restore credential call failed: <reason>`: the platform's own text is never passed on, so logging the exception does not leak what Play services said about the device or the account.
 
 | `reason` (class) | When |
 | --- | --- |
@@ -113,14 +116,26 @@ Rejections are `RestoreCredentialException`s with a `reason`. The message is alw
 <a id="server"></a>
 ## <picture><img src=".github/assets/icons/shield.svg" width="22" height="22" alt=""></picture> Server
 
-A restore key is a WebAuthn credential, so the server is a WebAuthn relying party: it makes the options, verifies the registration and keeps the public key, and on a new device verifies the assertion and opens a session. With Nimbus, [`pushinbr/nimbus-2fa`](https://github.com/push-in/pam/tree/main/packages/nimbus-2fa) 0.8.5 or newer (on [`web-auth/webauthn-lib`](https://packagist.org/packages/web-auth/webauthn-lib) 5.3) does all of it with `Passkeys::forRestoreKeys()`, which keeps restore keys apart from the user's passkeys (run its `add_webauthn_credential_kind` migration). `webauthn-lib` is only a suggestion of `nimbus-2fa`, so require both:
+A restore key is a WebAuthn credential, so the server is a WebAuthn relying party: it makes the options, verifies the registration and keeps the public key, and on a new device verifies the assertion and opens a session. With Nimbus, [`pushinbr/nimbus-2fa`](https://github.com/push-in/pam/tree/main/packages/nimbus-2fa) 0.8.5 or newer (on [`web-auth/webauthn-lib`](https://packagist.org/packages/web-auth/webauthn-lib) 5.3) does all of it with `Passkeys::forRestoreKeys()`, which keeps restore keys apart from the user's passkeys. `webauthn-lib` is only a suggestion of `nimbus-2fa`, so require both:
 
 ```sh
 pam composer require pushinbr/nimbus-2fa:^0.8.5 web-auth/webauthn-lib:^5.3.18
 ```
 
+The keys live in tables that two `nimbus-2fa` migrations create. The app needs `Nimbus\Database\ArcanoServiceProvider` with a `migrations` directory. Publish both migrations into the app once, `create_two_factor_tables` first, then run the migrations as a deployment step, never from HTTP workers:
+
+```sh
+pam exec bin/nimbus tinker --execute='$m = $container->get(Nimbus\Database\ArcanoMigrationManager::class); $m->publish("create_two_factor_tables", Nimbus\TwoFactor\TwoFactorTablesMigration::class); $m->publish("add_webauthn_credential_kind", Nimbus\TwoFactor\WebauthnCredentialKindMigration::class)'
+pam exec bin/nimbus migrate
+```
+
+With the Arcano provider registered, `nimbus-2fa` binds a `TwoFactorStore` on the app's database:
+
 ```php
 use Nimbus\TwoFactor\Passkeys;
+use Nimbus\TwoFactor\TwoFactorStore;
+
+$store = $app->container()->get(TwoFactorStore::class);
 
 // The app's origin, as Android reports it in clientDataJSON: the SHA-256 of
 // the signing certificate (keytool -list -v, or the Play Console's app signing
@@ -199,7 +214,7 @@ Google's [testing guide](https://developer.android.com/identity/sign-in/test-res
 | --- | --- | --- |
 | Android | API 26+ (works on 28+) | `androidx.credentials` 1.6.0 with `credentials-play-services-auth`; needs Google Play services 24.22+ |
 | iOS | 15.0+ | Every call answers `unsupported` |
-| PAM Native | 1.55.0 to < 2.0.0 | From `pam-native.plugin.json`; PHP 8.5+ |
+| PAM Native | 1.58.0 to < 2.0.0 | From `pam-native.plugin.json`; PHP 8.5+ |
 
 Required PAM Native capabilities: `runtime.modules.v1`, `wire.binary.v1`. Out of scope for 0.1.0: background restore during device setup, Sign in with Google, passkeys the user manages, and web or Custom Tabs sessions.
 

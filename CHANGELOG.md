@@ -3,6 +3,20 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Changed
+
+- `save()`, `get()` and `clear()` return `Thenable<string>`,
+  `Thenable<string|null>` and `Thenable<null>`, so PHPStan accepts
+  `->then(fn (string $registration) => ...)` and checks the callback's type.
+  Requires PAM Native 1.58 (`composer.json` and `pam-native.plugin.json`),
+  where `Thenable` became generic. PHPDoc only: no runtime change.
+- README: `catch()` callbacks take a `Throwable` and check `instanceof
+  RestoreCredentialException`, the quick example passes `$api` to its
+  closures, and the Server section shows how to publish and run the
+  `nimbus-2fa` migrations and where `$store` comes from.
+
 ## 0.1.1 - 2026-12-12
 
 ### Fixed

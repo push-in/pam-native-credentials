@@ -79,8 +79,8 @@ final class RestoreCredential
      * @param bool $cloudBackup whether Play services also keeps it in the user's
      *                          end-to-end encrypted cloud backup; without it, only
      *                          a device-to-device transfer restores it
-     * @return Thenable fulfills with the registration response JSON
-     *                  (RegistrationResponseJSON) for your server to verify and keep
+     * @return Thenable<string> fulfills with the registration response JSON
+     *                          (RegistrationResponseJSON) for your server to verify and keep
      */
     public static function save(string $requestJson, bool $cloudBackup = true): Thenable
     {
@@ -100,9 +100,9 @@ final class RestoreCredential
      * @param string $requestJson your server's WebAuthn authentication options
      *                            (PublicKeyCredentialRequestOptionsJSON), with
      *                            `challenge` and `rpId`
-     * @return Thenable fulfills with the authentication response JSON
-     *                  (AuthenticationResponseJSON) for your server to verify, or
-     *                  null when the device has no restore credential
+     * @return Thenable<string|null> fulfills with the authentication response JSON
+     *                               (AuthenticationResponseJSON) for your server to verify, or
+     *                               null when the device has no restore credential
      */
     public static function get(string $requestJson): Thenable
     {
@@ -119,7 +119,7 @@ final class RestoreCredential
      * Deletes the app's restore credential from the device and from the
      * backup, for a sign-out. Clearing when there is none succeeds.
      *
-     * @return Thenable fulfills with null
+     * @return Thenable<null> fulfills with null
      */
     public static function clear(): Thenable
     {
@@ -184,12 +184,15 @@ final class RestoreCredential
     }
 
     /**
+     * @template V
      * @param array<string, string|int|float|bool> $payload
-     * @param Closure(mixed): mixed $accept the fulfilled value from the answer's `value`;
-     *                                      throws InvalidArgumentException outside the contract
+     * @param Closure(mixed): V $accept the fulfilled value from the answer's `value`;
+     *                                  throws InvalidArgumentException outside the contract
+     * @return Promise<V>
      */
-    private static function call(string $method, array $payload, Closure $accept): Thenable
+    private static function call(string $method, array $payload, Closure $accept): Promise
     {
+        /** @var Promise<V> $promise resolved only with what $accept returns */
         $promise = new Promise();
         NativeModules::call(
             self::MODULE,
@@ -238,6 +241,11 @@ final class RestoreCredential
         return $value;
     }
 
+    /**
+     * @template V
+     * @param Promise<V> $promise
+     * @param V $value
+     */
     private static function settle(Promise $promise, mixed $value): void
     {
         if ($promise->state() === PromiseState::Pending) {
@@ -245,6 +253,10 @@ final class RestoreCredential
         }
     }
 
+    /**
+     * @template V
+     * @param Promise<V> $promise
+     */
     private static function fail(Promise $promise, RestoreCredentialException $error): void
     {
         if ($promise->state() === PromiseState::Pending) {
