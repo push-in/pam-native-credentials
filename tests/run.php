@@ -371,6 +371,16 @@ check('the reasons are the strings the native modules send', static function ():
     foreach ($reasons as $reason) {
         same(true, str_contains($kotlin, '"'.$reason.'"'), "Kotlin {$reason}");
     }
+    $apple = [
+        Credentials::ERROR_CANCELLED,
+        Credentials::ERROR_NOT_INTERACTIVE,
+        Credentials::ERROR_BUSY,
+        Credentials::ERROR_FAILED,
+        Credentials::ERROR_UNEXPECTED,
+    ];
+    foreach ($apple as $reason) {
+        same(true, str_contains($swift, '"'.$reason.'"'), "Swift {$reason}");
+    }
 });
 
 /** The rejection of a settled Sign in with Apple call. */
