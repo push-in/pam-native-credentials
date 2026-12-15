@@ -4,6 +4,13 @@ declare(strict_types=1);
 
 require dirname(__DIR__).'/vendor/autoload.php';
 
+use Pam\Credentials\AppleCredential;
+use Pam\Credentials\AppleCredentialState;
+use Pam\Credentials\AppleRealUserStatus;
+use Pam\Credentials\AppleSignInError;
+use Pam\Credentials\AppleSignInException;
+use Pam\Credentials\AppleSignInUnsupported;
+use Pam\Credentials\Credentials;
 use Pam\Credentials\CredentialsPluginProvider;
 use Pam\Credentials\RestoreCredential;
 use Pam\Credentials\RestoreCredentialError;
@@ -364,6 +371,215 @@ check('the reasons are the strings the native modules send', static function ():
     foreach ($reasons as $reason) {
         same(true, str_contains($kotlin, '"'.$reason.'"'), "Kotlin {$reason}");
     }
+});
+
+/** The rejection of a settled Sign in with Apple call. */
+function appleRejection(Thenable $promise): AppleSignInException
+{
+    $reason = null;
+    $promise->then(
+        static function (mixed $value): never {
+            throw new RuntimeException('the call fulfilled with '.var_export($value, true));
+        },
+        static function (Throwable $error) use (&$reason): void {
+            $reason = $error;
+        },
+    );
+    if (!$reason instanceof AppleSignInException) {
+        throw new RuntimeException('the call did not reject with an AppleSignInException (state '.$promise->state()->name.')');
+    }
+
+    return $reason;
+}
+
+const APPLE_NONCE = '2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae';
+const APPLE_TOKEN = 'eyJraWQiOiJXNldjT0tCIiwiYWxnIjoiUlMyNTYifQ.eyJpc3MiOiJodHRwczovL2FwcGxlaWQuYXBwbGUuY29tIn0.c2ln';
+const APPLE_USER = '001234.0f1e2d3c4b5a69788796a5b4c3d2e1f0.1234';
+
+/**
+ * @param array<string, string|int> $override
+ * @return array<string, string|int>
+ */
+function appleAnswer(array $override = []): array
+{
+    return array_replace([
+        'status' => 1,
+        'user' => APPLE_USER,
+        'identityToken' => APPLE_TOKEN,
+        'authorizationCode' => 'c1a2b3.0.abcd.EfGh',
+        'email' => 'x7k2@privaterelay.appleid.com',
+        'givenName' => 'Ana',
+        'familyName' => 'Souza',
+        'realUserStatus' => 3,
+    ], $override);
+}
+
+$appleMethods = [
+    'appleSignIn' => static fn (): Thenable => Credentials::signInWithApple(APPLE_NONCE),
+    'appleCredentialState' => static fn (): Thenable => Credentials::appleCredentialState(APPLE_USER),
+];
+
+check('signInWithApple sends the nonce and both scopes by default and maps every field', static function (): void {
+    $transport = fake();
+    $transport->succeed(RestoreCredential::MODULE, 'appleSignIn', appleAnswer());
+    $credential = fulfilled(Credentials::signInWithApple(APPLE_NONCE));
+    sameKeys(['nonce' => APPLE_NONCE, 'email' => true, 'fullName' => true], sentPayload($transport), 'payload');
+    if (!$credential instanceof AppleCredential) {
+        throw new RuntimeException('not an AppleCredential');
+    }
+    same(
+        [APPLE_USER, APPLE_TOKEN, 'c1a2b3.0.abcd.EfGh', 'x7k2@privaterelay.appleid.com', 'Ana', 'Souza', AppleRealUserStatus::LikelyReal],
+        [$credential->user, $credential->identityToken, $credential->authorizationCode, $credential->email, $credential->givenName, $credential->familyName, $credential->realUserStatus],
+        'credential',
+    );
+    $transport->assertSatisfied();
+});
+
+check('later sign-ins carry no email or name, and the scopes asked for are the ones sent', static function (): void {
+    $transport = fake();
+    $later = appleAnswer(['realUserStatus' => 1]);
+    unset($later['email'], $later['givenName'], $later['familyName']);
+    $transport->succeed(RestoreCredential::MODULE, 'appleSignIn', $later);
+    $credential = fulfilled(Credentials::signInWithApple(APPLE_NONCE, []));
+    sameKeys(['nonce' => APPLE_NONCE, 'email' => false, 'fullName' => false], sentPayload($transport), 'payload without scopes');
+    same([null, null, null, AppleRealUserStatus::Unsupported], $credential instanceof AppleCredential
+        ? [$credential->email, $credential->givenName, $credential->familyName, $credential->realUserStatus] : [], 'later sign-in');
+
+    $transport->succeed(RestoreCredential::MODULE, 'appleSignIn', appleAnswer());
+    fulfilled(Credentials::signInWithApple(APPLE_NONCE, [Credentials::SCOPE_FULL_NAME]));
+    sameKeys(['nonce' => APPLE_NONCE, 'email' => false, 'fullName' => true], sentPayload($transport), 'payload with the name only');
+    $transport->assertSatisfied();
+});
+
+check('the identity token and the authorization code stay out of stack traces', static function (): void {
+    $parameters = (new ReflectionMethod(AppleCredential::class, '__construct'))->getParameters();
+    $sensitive = [];
+    foreach ($parameters as $parameter) {
+        if ($parameter->getAttributes(SensitiveParameter::class) !== []) {
+            $sensitive[] = $parameter->getName();
+        }
+    }
+    same(['identityToken', 'authorizationCode'], $sensitive, 'sensitive parameters');
+});
+
+check('appleCredentialState sends the user and fulfills with each of the four states', static function (): void {
+    foreach ([1 => AppleCredentialState::Authorized, 2 => AppleCredentialState::Revoked, 3 => AppleCredentialState::NotFound, 4 => AppleCredentialState::Transferred] as $wire => $state) {
+        $transport = fake();
+        $transport->succeed(RestoreCredential::MODULE, 'appleCredentialState', ['status' => 1, 'value' => $wire]);
+        same($state, fulfilled(Credentials::appleCredentialState(APPLE_USER)), $state->name);
+        same(['user' => APPLE_USER], sentPayload($transport), 'payload');
+    }
+});
+
+check('Sign in with Apple arguments that cannot be right are refused before any native call', static function (): void {
+    $transport = fake();
+    $bad = [
+        'empty nonce' => static fn (): Thenable => Credentials::signInWithApple(''),
+        'short nonce' => static fn (): Thenable => Credentials::signInWithApple(str_repeat('a', 15)),
+        'long nonce' => static fn (): Thenable => Credentials::signInWithApple(str_repeat('a', 513)),
+        'nonce with a space' => static fn (): Thenable => Credentials::signInWithApple(str_repeat('a', 16).' b'),
+        'nonce with a newline' => static fn (): Thenable => Credentials::signInWithApple(str_repeat('a', 16)."\n"),
+        'non-ASCII nonce' => static fn (): Thenable => Credentials::signInWithApple(str_repeat('á', 16)),
+        'unknown scope' => static fn (): Thenable => Credentials::signInWithApple(APPLE_NONCE, ['phone']),
+        'repeated scope' => static fn (): Thenable => Credentials::signInWithApple(APPLE_NONCE, ['email', 'email']),
+        'empty user' => static fn (): Thenable => Credentials::appleCredentialState(''),
+        'user with a space' => static fn (): Thenable => Credentials::appleCredentialState('001234 abc'),
+        'long user' => static fn (): Thenable => Credentials::appleCredentialState(str_repeat('1', 257)),
+    ];
+    foreach ($bad as $case => $call) {
+        try {
+            throws(InvalidArgumentException::class, $call);
+        } catch (RuntimeException $error) {
+            throw new RuntimeException("{$case}: {$error->getMessage()}");
+        }
+    }
+    same([], $transport->calls(), 'native calls');
+    $transport->succeed(RestoreCredential::MODULE, 'appleSignIn', appleAnswer());
+    fulfilled(Credentials::signInWithApple(str_repeat('~', 16)));
+    $transport->succeed(RestoreCredential::MODULE, 'appleSignIn', appleAnswer());
+    fulfilled(Credentials::signInWithApple(str_repeat('a', 512)));
+    $transport->succeed(RestoreCredential::MODULE, 'appleCredentialState', ['status' => 1, 'value' => 1]);
+    fulfilled(Credentials::appleCredentialState(str_repeat('1', 256)));
+});
+
+check('Android, hosts without the plugin and apps without the option reject with AppleSignInUnsupported', static function () use ($appleMethods): void {
+    foreach ($appleMethods as $method => $call) {
+        // Android's module and iOS without plugins.credentials.appleSignIn answer unsupported.
+        $error = appleRejection(answered($method, ['status' => 2, 'error' => Credentials::ERROR_UNSUPPORTED], $call));
+        same([AppleSignInUnsupported::class, Credentials::ERROR_UNSUPPORTED], [$error::class, $error->reason], $method);
+        // A host without the module at all.
+        $transport = fake();
+        $transport->fail(RestoreCredential::MODULE, $method, 'Unknown credentials method '.$method);
+        $error = appleRejection($call());
+        same([AppleSignInUnsupported::class, Credentials::ERROR_UNSUPPORTED], [$error::class, $error->reason], $method.' without the module');
+        same(false, str_contains($error->getMessage(), 'Unknown'), 'the bridge text stays out of the message');
+    }
+});
+
+check('a cancelled or failed sheet is an AppleSignInError with its reason', static function () use ($appleMethods): void {
+    foreach ([Credentials::ERROR_CANCELLED, Credentials::ERROR_NOT_INTERACTIVE, Credentials::ERROR_BUSY, Credentials::ERROR_FAILED, Credentials::ERROR_UNEXPECTED] as $reason) {
+        $error = appleRejection(answered('appleSignIn', ['status' => 3, 'error' => $reason], $appleMethods['appleSignIn']));
+        same([AppleSignInError::class, $reason, "Sign in with Apple failed: {$reason}"], [$error::class, $error->reason, $error->getMessage()], $reason);
+    }
+    $error = appleRejection(answered('appleCredentialState', ['status' => 3, 'error' => Credentials::ERROR_UNEXPECTED], $appleMethods['appleCredentialState']));
+    same([AppleSignInError::class, Credentials::ERROR_UNEXPECTED], [$error::class, $error->reason], 'credential state failure');
+});
+
+check('a Sign in with Apple answer outside the contract is invalidResponse', static function () use ($appleMethods): void {
+    $missing = static function (string $field): array {
+        $answer = appleAnswer();
+        unset($answer[$field]);
+
+        return $answer;
+    };
+    $broken = [
+        'appleSignIn' => [
+            $missing('user'), $missing('identityToken'), $missing('authorizationCode'), $missing('realUserStatus'),
+            appleAnswer(['user' => '']), appleAnswer(['identityToken' => 'not-a-jwt']), appleAnswer(['email' => '']),
+            appleAnswer(['givenName' => 7]), appleAnswer(['realUserStatus' => 0]), appleAnswer(['realUserStatus' => '3']),
+            ['status' => 9], ['status' => 3], ['status' => 2, 'error' => 'two words'],
+        ],
+        'appleCredentialState' => [['status' => 1], ['status' => 1, 'value' => 0], ['status' => 1, 'value' => 5], ['status' => 1, 'value' => 'authorized']],
+    ];
+    foreach ($broken as $method => $cases) {
+        foreach ($cases as $values) {
+            $error = appleRejection(answered($method, $values, $appleMethods[$method]));
+            $case = $method.' '.json_encode($values, JSON_THROW_ON_ERROR);
+            same([AppleSignInError::class, Credentials::ERROR_INVALID_RESPONSE], [$error::class, $error->reason], $case);
+        }
+    }
+});
+
+check('a Sign in with Apple error reason is a short identifier', static function (): void {
+    throws(InvalidArgumentException::class, static fn (): AppleSignInError => new AppleSignInError(''));
+    throws(InvalidArgumentException::class, static fn (): AppleSignInError => new AppleSignInError('The operation couldn’t be completed.'));
+    throws(InvalidArgumentException::class, static fn (): AppleSignInUnsupported => new AppleSignInUnsupported(str_repeat('a', 65)));
+});
+
+check('Sign in with Apple matches the wire contract in pam-native.idl.json', static function (): void {
+    $idl = json_decode((string) file_get_contents(dirname(__DIR__).'/pam-native.idl.json'), true, flags: JSON_THROW_ON_ERROR);
+    if (!is_array($idl) || !is_array($idl['enums'] ?? null) || !is_array($idl['records'] ?? null)) {
+        throw new RuntimeException('pam-native.idl.json has no enums or records');
+    }
+    foreach ([AppleCredentialState::class, AppleRealUserStatus::class] as $enum) {
+        $cases = [];
+        foreach ($enum::cases() as $case) {
+            $cases[$case->name] = $case->value;
+        }
+        $name = substr($enum, strrpos($enum, '\\') + 1);
+        same($idl['enums'][$name] ?? null, $cases, $name);
+    }
+    $records = $idl['records'];
+    $fields = static fn (string $record): array => is_array($records[$record] ?? null) ? array_keys($records[$record]) : [];
+    $transport = fake();
+    $transport->succeed(RestoreCredential::MODULE, 'appleSignIn', appleAnswer());
+    Credentials::signInWithApple(APPLE_NONCE);
+    sameKeys(array_fill_keys($fields('AppleSignInRequest'), true), array_fill_keys(array_keys(sentPayload($transport)), true), 'AppleSignInRequest');
+    $transport->succeed(RestoreCredential::MODULE, 'appleCredentialState', ['status' => 1, 'value' => 1]);
+    Credentials::appleCredentialState(APPLE_USER);
+    same($fields('AppleCredentialStateRequest'), array_keys(sentPayload($transport)), 'AppleCredentialStateRequest');
+    sameKeys(array_fill_keys($fields('AppleSignInAnswer'), true), array_fill_keys([...array_keys(appleAnswer()), 'error'], true), 'AppleSignInAnswer');
+    same(['status', 'value', 'error'], $fields('AppleCredentialStateAnswer'), 'AppleCredentialStateAnswer');
 });
 
 check('src runs on the PAM mobile PHP runtime (MobileRuntimeAudit)', static function (): void {

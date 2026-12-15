@@ -7,6 +7,17 @@
             "Done": 1,
             "Unsupported": 2,
             "Failed": 3
+        },
+        "AppleCredentialState": {
+            "Authorized": 1,
+            "Revoked": 2,
+            "NotFound": 3,
+            "Transferred": 4
+        },
+        "AppleRealUserStatus": {
+            "Unsupported": 1,
+            "Unknown": 2,
+            "LikelyReal": 3
         }
     },
     "records": {
@@ -20,6 +31,30 @@
         "RestoreCredentialAnswer": {
             "status": "RestoreCredentialStatus",
             "value": "string?",
+            "error": "string?"
+        },
+        "AppleSignInRequest": {
+            "nonce": "string",
+            "email": "bool",
+            "fullName": "bool"
+        },
+        "AppleSignInAnswer": {
+            "status": "RestoreCredentialStatus",
+            "error": "string?",
+            "user": "string?",
+            "identityToken": "string?",
+            "authorizationCode": "string?",
+            "email": "string?",
+            "givenName": "string?",
+            "familyName": "string?",
+            "realUserStatus": "AppleRealUserStatus?"
+        },
+        "AppleCredentialStateRequest": {
+            "user": "string"
+        },
+        "AppleCredentialStateAnswer": {
+            "status": "RestoreCredentialStatus",
+            "value": "AppleCredentialState?",
             "error": "string?"
         }
     }
