@@ -1,8 +1,8 @@
 {
     "name": "pushinbr/pam-native-credentials",
-    "description": "Restore Credentials in PHP for PAM Native: zero-tap sign-in restoration when a user moves to a new Android device.",
+    "description": "Restore Credentials and Sign in with Apple in PHP for PAM Native: zero-tap sign-in restoration on a new Android device, and Apple's sign-in on iOS.",
     "type": "pam-native-plugin",
-    "keywords": ["pam", "pam-native", "credentials", "credential-manager", "restore-credentials", "webauthn", "android"],
+    "keywords": ["pam", "pam-native", "credentials", "credential-manager", "restore-credentials", "webauthn", "android", "sign-in-with-apple", "ios"],
     "homepage": "https://github.com/push-in/pam-native-credentials",
     "license": "Apache-2.0",
     "support": {

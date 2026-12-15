@@ -3,6 +3,31 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- Sign in with Apple on iOS: `Credentials::signInWithApple($nonce, $scopes)`
+  fulfills with an `AppleCredential` (user, identity token, authorization
+  code, email and name on the first sign-in, real user status), and
+  `Credentials::appleCredentialState($user)` with an `AppleCredentialState`
+  (authorized, revoked, notFound, transferred). Failures are
+  `AppleSignInError`s (`cancelled`, `busy`, `notInteractive`, `failed`,
+  `unexpectedError`) or `AppleSignInUnsupported` (Android, no plugin, option
+  off). The App Store asks for it next to any other social sign-in.
+- The `appleSignIn` option (`plugins.credentials.appleSignIn` in
+  `pam-native.json`): only apps that turn it on get the
+  `com.apple.developer.applesignin` entitlement and the code that calls
+  `AuthenticationServices` (`PAM_OPTION_APPLE_SIGN_IN`).
+- `examples/server/AppleSignInServer.php`: identity token verification with
+  `firebase/php-jwt` 7 (signature against Apple's keys, `iss`, `aud`, `exp`,
+  `nonce`) and single-use nonces in one table, tested against a local key set.
+
+### Changed
+
+- Requires PAM Native 1.59.0 or later, the first core that merges an
+  entitlements fragment per option.
+
 ## 0.1.1 - 2026-12-12
 
 ### Fixed
