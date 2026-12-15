@@ -11,11 +11,12 @@
     },
     "require": {
         "php": "^8.5",
-        "pushinbr/pam-native": "^1.55"
+        "pushinbr/pam-native": "^1.59"
     },
     "require-dev": {
+        "firebase/php-jwt": "^7.3",
         "phpstan/phpstan": "^2.1",
-        "pushinbr/pam-native-plugin-kit": "^0.5.1",
+        "pushinbr/pam-native-plugin-kit": "^0.6.2",
         "pushinbr/pam-native-testing": "^0.4.1"
     },
     "autoload": {

@@ -3,7 +3,7 @@
     "version": 1,
     "protocol": 1,
     "pamNative": {
-        "minimum": "1.55.0",
+        "minimum": "1.59.0",
         "maximumExclusive": "2.0.0"
     },
     "capabilities": {
@@ -42,5 +42,16 @@
             "iosClass": "CredentialsModule"
         }
     ],
+    "options": {
+        "configKey": "credentials",
+        "flags": {
+            "appleSignIn": {
+                "description": "Sign in with Apple (Credentials::signInWithApple) and its entitlement, for apps whose provisioning profile has the capability.",
+                "ios": {
+                    "entitlements": "ios/AppleSignIn/AppleSignIn.entitlements"
+                }
+            }
+        }
+    },
     "views": []
 }

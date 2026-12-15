@@ -351,7 +351,16 @@ check('the plugin manifest is valid and names this provider', static function ()
     same(RestoreCredential::MODULE, is_array($module) ? ($module['name'] ?? null) : null, 'module name');
     same('CredentialsModule', is_array($module) ? ($module['iosClass'] ?? null) : null, 'iOS module (answers unsupported)');
     $ios = is_array($manifest['ios'] ?? null) ? $manifest['ios'] : [];
-    same(false, isset($ios['frameworks']) || isset($ios['entitlements']), 'no iOS framework or entitlement');
+    same(false, isset($ios['frameworks']) || isset($ios['entitlements']), 'no iOS framework or entitlement for every app');
+    // Sign in with Apple's entitlement only reaches apps that turn on plugins.credentials.appleSignIn.
+    $options = is_array($manifest['options'] ?? null) ? $manifest['options'] : [];
+    same('credentials', $options['configKey'] ?? null, 'option config key');
+    $flag = is_array($options['flags'] ?? null) && is_array($options['flags']['appleSignIn'] ?? null) ? $options['flags']['appleSignIn'] : [];
+    same(['description', 'ios'], array_keys($flag), 'the appleSignIn flag carries only an iOS fragment');
+    $entitlements = is_array($flag['ios'] ?? null) && is_string($flag['ios']['entitlements'] ?? null) ? $flag['ios']['entitlements'] : '';
+    $plist = simplexml_load_file($root.'/'.$entitlements);
+    same(['com.apple.developer.applesignin'], $plist === false ? null : array_map('strval', $plist->xpath('/plist/dict/key') ?: []), 'entitlement keys');
+    same(['Default'], $plist === false ? null : array_map('strval', $plist->xpath('/plist/dict/array/string') ?: []), 'entitlement value');
     $android = is_array($manifest['android'] ?? null) ? $manifest['android'] : [];
     same(false, isset($android['permissions']), 'no Android permission');
 });
@@ -590,6 +599,108 @@ check('Sign in with Apple matches the wire contract in pam-native.idl.json', sta
     same($fields('AppleCredentialStateRequest'), array_keys(sentPayload($transport)), 'AppleCredentialStateRequest');
     sameKeys(array_fill_keys($fields('AppleSignInAnswer'), true), array_fill_keys([...array_keys(appleAnswer()), 'error'], true), 'AppleSignInAnswer');
     same(['status', 'value', 'error'], $fields('AppleCredentialStateAnswer'), 'AppleCredentialStateAnswer');
+});
+
+require_once dirname(__DIR__).'/examples/server/AppleSignInServer.php';
+
+/**
+ * A local stand-in for https://appleid.apple.com/auth/keys: an RSA key, its
+ * JWKS and a signer of identity tokens with Apple's claims.
+ *
+ * @return array{keys: array<string, Firebase\JWT\Key>, sign: Closure(array<string, mixed>, ?string=): string}
+ */
+function appleKeySet(): array
+{
+    $private = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
+    $details = $private === false ? false : openssl_pkey_get_details($private);
+    $rsa = $details === false ? null : ($details['rsa'] ?? null);
+    if ($private === false || !is_array($rsa) || !is_string($rsa['n'] ?? null) || !is_string($rsa['e'] ?? null)) {
+        throw new RuntimeException('cannot make an RSA key');
+    }
+    $jwks = ['keys' => [[
+        'kty' => 'RSA', 'kid' => 'test-kid', 'use' => 'sig', 'alg' => 'RS256',
+        'n' => b64url($rsa['n']), 'e' => b64url($rsa['e']),
+    ]]];
+
+    return [
+        'keys' => Firebase\JWT\JWK::parseKeySet($jwks),
+        'sign' => static function (array $claims, ?string $kid = 'test-kid') use ($private): string {
+            return Firebase\JWT\JWT::encode($claims, $private, 'RS256', $kid);
+        },
+    ];
+}
+
+/**
+ * @param array<string, mixed> $override
+ * @return array<string, mixed>
+ */
+function appleClaims(string $nonce, array $override = []): array
+{
+    $now = time();
+
+    return array_replace([
+        'iss' => AppleIdentityToken::ISSUER,
+        'aud' => 'com.example.app',
+        'exp' => $now + 600,
+        'iat' => $now,
+        'sub' => APPLE_USER,
+        'nonce' => hash('sha256', $nonce),
+        'nonce_supported' => true,
+        'email' => 'x7k2@privaterelay.appleid.com',
+    ], $override);
+}
+
+check('server recipe: a valid identity token verifies, and wrong iss, aud, nonce, exp or key does not', static function (): void {
+    ['keys' => $keys, 'sign' => $sign] = appleKeySet();
+    $verifier = new AppleIdentityToken($keys, 'com.example.app');
+    $nonce = bin2hex(random_bytes(32));
+    same(APPLE_USER, $verifier->verify($sign(appleClaims($nonce)), $nonce), 'valid token');
+
+    $other = appleKeySet();
+    $refused = [
+        'issuer' => $sign(appleClaims($nonce, ['iss' => 'https://appleid.example.com'])),
+        'audience' => $sign(appleClaims($nonce, ['aud' => 'com.example.other'])),
+        'audience list' => $sign(appleClaims($nonce, ['aud' => ['com.example.app']])),
+        'nonce of another sign-in' => $sign(appleClaims(bin2hex(random_bytes(32)))),
+        'raw nonce in the token' => $sign(appleClaims($nonce, ['nonce' => $nonce])),
+        'no nonce' => $sign(array_diff_key(appleClaims($nonce), ['nonce' => true])),
+        'expired' => $sign(appleClaims($nonce, ['exp' => time() - 120, 'iat' => time() - 720])),
+        'not yet valid' => $sign(appleClaims($nonce, ['nbf' => time() + 600])),
+        'no subject' => $sign(appleClaims($nonce, ['sub' => ''])),
+        'signed by another key' => ($other['sign'])(appleClaims($nonce)),
+        'unknown kid' => $sign(appleClaims($nonce), 'other-kid'),
+        'tampered payload' => (static function () use ($sign, $nonce): string {
+            [$header, , $signature] = explode('.', $sign(appleClaims($nonce)));
+
+            return $header.'.'.b64url((string) json_encode(appleClaims($nonce, ['sub' => 'attacker']))).'.'.$signature;
+        })(),
+        'alg none' => b64url('{"alg":"none","kid":"test-kid"}').'.'.b64url((string) json_encode(appleClaims($nonce))).'.',
+        'HS256 with the public key' => Firebase\JWT\JWT::encode(appleClaims($nonce), 'test-kid-secret-that-is-long-enough-for-hs256', 'HS256', 'test-kid'),
+        'empty' => '',
+        'too long' => str_repeat('a', 8_193),
+    ];
+    foreach ($refused as $case => $token) {
+        same(null, $verifier->verify($token, $nonce), $case);
+    }
+    same(null, $verifier->verify($sign(appleClaims($nonce)), ''), 'empty nonce');
+});
+
+check('server recipe: a nonce is consumed once, and an expired or unknown one never', static function (): void {
+    $database = new PDO('sqlite::memory:', options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    $database->exec('CREATE TABLE apple_sign_in_nonces (nonce_hash CHAR(64) PRIMARY KEY, expires_at BIGINT NOT NULL)');
+    $nonces = new AppleSignInNonces($database);
+    $nonce = $nonces->issue();
+    same(1, preg_match('/^[0-9a-f]{64}$/D', $nonce), 'nonce shape');
+    same(false, $nonce === $nonces->issue(), 'nonces differ');
+    $query = $database->query('SELECT nonce_hash FROM apple_sign_in_nonces');
+    $stored = $query === false ? [] : $query->fetchAll(PDO::FETCH_COLUMN);
+    same(false, in_array($nonce, $stored, true), 'only the hash is stored');
+    same(true, $nonces->consume($nonce), 'first use');
+    same(false, $nonces->consume($nonce), 'second use');
+    same(false, $nonces->consume(bin2hex(random_bytes(32))), 'never issued');
+    same(false, $nonces->consume('not hex'), 'not a nonce');
+    $expired = (new AppleSignInNonces($database, ttlSeconds: -1))->issue();
+    same(false, $nonces->consume($expired), 'expired');
 });
 
 check('src runs on the PAM mobile PHP runtime (MobileRuntimeAudit)', static function (): void {
