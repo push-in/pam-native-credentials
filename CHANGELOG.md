@@ -25,7 +25,7 @@ All notable changes to this package are documented here. This project follows
 
 ### Changed
 
-- Requires PAM Native 1.59.1 or later, the first core that merges an
+- Requires PAM Native 1.59.2 or later, the first core that merges an
   entitlements fragment per option.
 
 ## 0.1.1 - 2026-12-12

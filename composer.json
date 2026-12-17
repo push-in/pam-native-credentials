@@ -11,7 +11,7 @@
     },
     "require": {
         "php": "^8.5",
-        "pushinbr/pam-native": "^1.59.1"
+        "pushinbr/pam-native": "^1.59.2"
     },
     "require-dev": {
         "firebase/php-jwt": "^7.3",

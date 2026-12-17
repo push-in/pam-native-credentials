@@ -21,7 +21,7 @@ Android's Restore Credentials from PHP: a WebAuthn key that Google Play services
 <a id="install"></a>
 ## <picture><img src=".github/assets/icons/terminal.svg" width="22" height="22" alt=""></picture> Install
 
-Inside a PAM Native project (core 1.59.1 or later):
+Inside a PAM Native project (core 1.59.2 or later):
 
 ```sh
 pam composer require pushinbr/pam-native-credentials
@@ -300,7 +300,7 @@ Google's [testing guide](https://developer.android.com/identity/sign-in/test-res
 | --- | --- | --- |
 | Android | API 26+ (works on 28+) | `androidx.credentials` 1.6.0 with `credentials-play-services-auth`; needs Google Play services 24.22+ |
 | iOS | 15.0+ | Sign in with Apple with `plugins.credentials.appleSignIn`; Restore Credentials answers `unsupported` |
-| PAM Native | 1.59.1 to < 2.0.0 | From `pam-native.plugin.json` (1.59.1 adds entitlements per option); PHP 8.5+ |
+| PAM Native | 1.59.2 to < 2.0.0 | From `pam-native.plugin.json` (1.59.2 adds entitlements per option); PHP 8.5+ |
 
 Required PAM Native capabilities: `runtime.modules.v1`, `wire.binary.v1`. Out of scope: background restore during device setup, Sign in with Google, passkeys the user manages, and web or Custom Tabs sessions.
 
