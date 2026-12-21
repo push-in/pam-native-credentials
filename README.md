@@ -247,7 +247,7 @@ if ($user === null) {
 // $user is Apple's `sub`: find or create the account that has it, and open a session.
 ```
 
-The nonce is consumed before the token is checked, so a failed attempt cannot be retried with the same nonce. A token copied from a device is useless without its nonce, which never reaches Apple. The tests of this repository run the recipe against a local key set: it accepts a valid token and refuses another issuer, audience, nonce, an expired token, another key, an unknown `kid`, `alg: none` and HS256.
+The nonce is consumed before the token is checked, so a failed attempt cannot be retried with the same nonce. `/auth/apple/nonce` runs before sign-in, so anyone can call it: `issue()` deletes the expired nonces before it stores a new one, and you should rate limit that endpoint per client. A token copied from a device is useless without its nonce, which never reaches Apple. The tests of this repository run the recipe against a local key set: it accepts a valid token and refuses another issuer, audience, nonce, an expired token, another key, an unknown `kid`, `alg: none` and HS256.
 
 **Testing in an app.** Apple's sheet needs a device or simulator signed in to an Apple Account, and a provisioning profile with the capability. In PHP tests, fake the bridge: `$bridge->succeed(RestoreCredential::MODULE, 'appleSignIn', ['status' => 1, 'user' => '…', 'identityToken' => 'h.p.s', 'authorizationCode' => '…', 'realUserStatus' => 3])` fulfills with an `AppleCredential`, and `['status' => 3, 'error' => 'cancelled']` rejects. The wire contract is in [`pam-native.idl.json`](pam-native.idl.json).
 

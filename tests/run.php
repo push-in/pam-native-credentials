@@ -703,6 +703,27 @@ check('server recipe: a nonce is consumed once, and an expired or unknown one ne
     same(false, $nonces->consume($expired), 'expired');
 });
 
+check('server recipe: issuing a nonce deletes the expired ones that were never used', static function (): void {
+    $database = new PDO('sqlite::memory:', options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    $database->exec('CREATE TABLE apple_sign_in_nonces (nonce_hash CHAR(64) PRIMARY KEY, expires_at BIGINT NOT NULL)');
+    $count = static function () use ($database): int {
+        $query = $database->query('SELECT COUNT(*) FROM apple_sign_in_nonces');
+
+        return $query === false ? -1 : (int) $query->fetchColumn();
+    };
+    $abandoned = new AppleSignInNonces($database, ttlSeconds: -1);
+    for ($i = 0; $i < 5; $i++) {
+        $abandoned->issue();
+    }
+    same(1, $count(), 'each issue deletes the expired rows before it inserts');
+    $nonces = new AppleSignInNonces($database);
+    $live = $nonces->issue();
+    $other = $nonces->issue();
+    same(2, $count(), 'unexpired nonces stay');
+    same(true, $nonces->consume($live), 'an unexpired nonce still works after a cleanup');
+    same(true, $nonces->consume($other), 'and so does the other one');
+});
+
 check('src runs on the PAM mobile PHP runtime (MobileRuntimeAudit)', static function (): void {
     same([], (new MobileRuntimeAudit())->auditDirectory(dirname(__DIR__).'/src'), 'findings');
 });

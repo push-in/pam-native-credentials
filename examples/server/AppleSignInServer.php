@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 // Server side of Sign in with Apple, for your backend (not the app):
 // firebase/php-jwt 7 for the token, PDO for single-use nonces. Copy it into
-// your project; tests/server/run.php runs it against a local key set.
+// your project; tests/run.php runs it against a local key set.
 
 use Firebase\JWT\JWT;
 use Firebase\JWT\Key;
@@ -23,12 +23,19 @@ final readonly class AppleSignInNonces
     {
     }
 
-    /** A new nonce for the app; store nothing else with it. */
+    /**
+     * A new nonce for the app; store nothing else with it. The endpoint that
+     * calls this is anonymous (it runs before sign-in), so it first deletes
+     * the expired nonces: unused ones would otherwise stay in the table
+     * forever. Rate limit that endpoint per client too.
+     */
     public function issue(): string
     {
+        $now = time();
+        $this->database->prepare('DELETE FROM apple_sign_in_nonces WHERE expires_at <= ?')->execute([$now]);
         $nonce = bin2hex(random_bytes(32));
         $this->database->prepare('INSERT INTO apple_sign_in_nonces (nonce_hash, expires_at) VALUES (?, ?)')
-            ->execute([hash('sha256', $nonce), time() + $this->ttlSeconds]);
+            ->execute([hash('sha256', $nonce), $now + $this->ttlSeconds]);
 
         return $nonce;
     }
