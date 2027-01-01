@@ -177,7 +177,7 @@ class RestoreCredentialFlowTest {
 
     @Test
     fun aUserIdThatIsNotUnpaddedBase64UrlOfAtMost64BytesNeverReachesTheStore() {
-        // Play services 25.26 saved a numeric user.id; 23.18 refused it (push-in/pam-team#448).
+        // Play services 25.26 saved a numeric user.id; 23.18 refused it.
         val refused = listOf("42", "\"\"", "\"a+b/\"", "\"YWJj=\"", "\"abcde\"", "\"${"A".repeat(87)}\"", "null", "{}")
         for (id in refused) {
             val options = REGISTRATION_OPTIONS.replace("\"dXNlcg\"", id)

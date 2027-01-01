@@ -22,7 +22,7 @@ import org.junit.Test
 
 /**
  * The real module, androidx.credentials 1.6.0 and the device's Google Play
- * services (push-in/pam-team#448). With Play services 24.22+ on Android 9+
+ * services. With Play services 24.22+ on Android 9+
  * the whole cycle runs: save, get the same credential back, clear, nothing
  * left. Below that every call must be a typed `unsupported`, never a crash
  * or silence. The Play services version and each answer are reported as
