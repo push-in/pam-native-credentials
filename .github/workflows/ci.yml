@@ -179,7 +179,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       # google_apis images ship Google Play services. With 24.22+ the test runs
       # save, get and clear for real; below that every call must be a typed
-      # `unsupported` (push-in/pam-team#448). The log shows which path ran
+      # `unsupported`. The log shows which path ran
       # and every answer ("PAM credentials:").
       - name: connectedDebugAndroidTest (CredentialsModuleDeviceTest)
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
